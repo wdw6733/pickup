@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">取件</string>
+    <string name="shortcut_show_code">出示身份码</string>
+    <string name="shortcut_show_code_long">出示菜鸟身份码</string>
+</resources>

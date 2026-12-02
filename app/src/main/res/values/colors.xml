@@ -1,0 +1,16 @@
+<resources>
+    <color name="bg">#F6F3EF</color>
+    <color name="card">#FFFFFF</color>
+    <color name="fg">#1F1C19</color>
+    <color name="muted">#736C65</color>
+    <color name="line">#ECE6DF</color>
+    <color name="accent">#FF7A1A</color>
+    <color name="accent_fg">#FFFFFF</color>
+    <color name="accent_soft">#FFEDDF</color>
+    <color name="accent_text">#E8650A</color>
+    <color name="skeleton">#ECE6DF</color>
+    <color name="code_bg">#FFFFFF</color>
+    <color name="bad">#D64545</color>
+    <color name="launcher_start">#FF9A3D</color>
+    <color name="launcher_end">#FF6A13</color>
+</resources>

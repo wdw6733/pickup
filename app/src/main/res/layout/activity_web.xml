@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/bg"
+    android:fitsSystemWindows="true" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical"
+        android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="16dp">
+        <ImageButton android:id="@+id/close" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="关闭"
+            android:src="@drawable/ic_close" app:tint="@color/fg" />
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="4dp" android:textColor="@color/fg" android:textSize="17sp" android:textStyle="bold" />
+        <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_lock" app:tint="@color/muted"
+            android:importantForAccessibility="no" />
+        <TextView android:id="@+id/host" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="4dp" android:maxWidth="160dp" android:maxLines="1" android:ellipsize="start"
+            android:textColor="@color/muted" android:textSize="12sp" />
+    </LinearLayout>
+    <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/progress"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:indeterminate="false"
+        app:trackThickness="2dp" app:trackColor="@android:color/transparent" />
+    <FrameLayout android:id="@+id/web_host" android:layout_width="match_parent" android:layout_height="match_parent" />
+</LinearLayout>

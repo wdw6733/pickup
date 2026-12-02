@@ -1,0 +1,187 @@
+package com.ww.pickup
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.net.http.SslError
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.android.material.progressindicator.LinearProgressIndicator
+
+/**
+ * Shows an official Taobao / Cainiao page full-screen.
+ * MODE_LOGIN: the user signs in on the official page (phone + SMS); closes itself once the identity code is reachable.
+ * MODE_BROWSE: plain official page, e.g. to finish a step the official site asks for.
+ */
+class WebActivity : AppCompatActivity() {
+
+    private lateinit var web: WebView
+    private lateinit var progress: LinearProgressIndicator
+    private lateinit var hostText: TextView
+    private val handler = Handler(Looper.getMainLooper())
+    private var login = false
+    private var target = ""
+    private var extractScript = ""
+    private var chromeScript = ""
+    private var checking = false
+    private var finishedOk = false
+    private var redirects = 0
+    private var lastRedirectAt = 0L
+
+    private val loginCheck = object : Runnable {
+        override fun run() {
+            checkLoggedIn()
+            handler.postDelayed(this, 800)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_web)
+        login = intent.getStringExtra(EXTRA_MODE) == MODE_LOGIN
+        target = intent.getStringExtra(EXTRA_URL).orEmpty()
+        if (!Official.isAllowed(target)) { finish(); return }
+        findViewById<TextView>(R.id.title).text = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        hostText = findViewById(R.id.host)
+        progress = findViewById(R.id.progress)
+        findViewById<View>(R.id.close).setOnClickListener { finish() }
+        extractScript = Official.readAsset(this, "pickup-extract.js")
+        chromeScript = Official.readAsset(this, "login-chrome.js")
+
+        web = WebView(this)
+        Official.configure(web)
+        web.setBackgroundColor(getColor(R.color.bg))
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            try {
+                WebViewCompat.addDocumentStartJavaScript(web, chromeScript, LOGIN_ORIGINS)
+            } catch (e: Exception) { /* older WebView: the script is also injected after load */ }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress.setProgressCompat(newProgress, true)
+                progress.visibility = if (newProgress >= 100) View.INVISIBLE else View.VISIBLE
+            }
+            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url.toString()
+                if (Official.isAllowed(url)) return false
+                if (request.isForMainFrame && request.hasGesture()) {
+                    Toast.makeText(this@WebActivity, "此链接需在其他应用中打开，已拦截", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                hostText.text = Official.hostOf(url)
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                CookieManager.getInstance().flush()
+                hostText.text = Official.hostOf(url)
+                if (Official.isAllowed(url)) view.evaluateJavascript(chromeScript, null)
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) Toast.makeText(this@WebActivity, "网络连接失败，请检查网络", Toast.LENGTH_SHORT).show()
+            }
+            override fun onReceivedSslError(view: WebView, h: SslErrorHandler, error: SslError) {
+                h.cancel()
+                Toast.makeText(this@WebActivity, "安全连接验证失败", Toast.LENGTH_SHORT).show()
+            }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                finish()
+                return true
+            }
+        }
+        findViewById<FrameLayout>(R.id.web_host).addView(web, FrameLayout.LayoutParams(-1, -1))
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else finish()
+            }
+        })
+        web.loadUrl(target)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        if (login) { handler.removeCallbacks(loginCheck); handler.postDelayed(loginCheck, 1200) }
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(loginCheck)
+        web.onPause()
+        CookieManager.getInstance().flush()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        if (::web.isInitialized) {
+            (web.parent as? FrameLayout)?.removeView(web)
+            web.destroy()
+        }
+        super.onDestroy()
+    }
+
+    /** Signed in once the official identity code renders, or once the flow lands on a normal (non-login) page. */
+    private fun checkLoggedIn() {
+        if (checking || finishedOk) return
+        val url = web.url
+        if (!Official.isAllowed(url) || Official.isAuth(url)) return
+        checking = true
+        val probe = "window.PickupExtract?JSON.stringify({ready:PickupExtract.identityReady(),login:PickupExtract.loginVisible()}):'install'"
+        web.evaluateJavascript("$extractScript\n;$probe") { raw ->
+            checking = false
+            val r = Official.parseResult(raw) ?: return@evaluateJavascript
+            if (r.optBoolean("ready")) {
+                succeed()
+            } else if (!r.optBoolean("login") && !url.orEmpty().startsWith(target.substringBefore('#'))) {
+                // Login finished but landed elsewhere: return to the identity page to confirm.
+                val now = System.currentTimeMillis()
+                if (redirects < 3 && now - lastRedirectAt > 4000) {
+                    redirects++; lastRedirectAt = now
+                    web.loadUrl(target)
+                }
+            }
+        }
+    }
+
+    private fun succeed() {
+        if (finishedOk) return
+        finishedOk = true
+        CookieManager.getInstance().flush()
+        Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show()
+        setResult(Activity.RESULT_OK)
+        finish()
+    }
+
+    companion object {
+        const val EXTRA_MODE = "mode"
+        const val EXTRA_URL = "url"
+        const val EXTRA_TITLE = "title"
+        const val MODE_LOGIN = "login"
+        const val MODE_BROWSE = "browse"
+        private val LOGIN_ORIGINS = setOf(
+            "https://login.m.taobao.com", "https://login.taobao.com", "https://passport.taobao.com",
+            "https://login.tmall.com", "https://pages-fast.m.taobao.com", "https://pages.m.taobao.com",
+        )
+    }
+}

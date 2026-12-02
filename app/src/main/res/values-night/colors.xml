@@ -1,0 +1,14 @@
+<resources>
+    <color name="bg">#121110</color>
+    <color name="card">#1E1C1A</color>
+    <color name="fg">#F3EFEA</color>
+    <color name="muted">#A59E96</color>
+    <color name="line">#2C2926</color>
+    <color name="accent">#FF8F3F</color>
+    <color name="accent_fg">#1F1209</color>
+    <color name="accent_soft">#3A2717</color>
+    <color name="accent_text">#FFA25E</color>
+    <color name="skeleton">#2C2926</color>
+    <color name="code_bg">#FFFFFF</color>
+    <color name="bad">#FF7B72</color>
+</resources>

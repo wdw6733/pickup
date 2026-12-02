@@ -1,0 +1,142 @@
+package com.ww.pickup
+
+import android.graphics.Bitmap
+import android.net.http.SslError
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import org.json.JSONObject
+
+/**
+ * One official page running in a WebView kept underneath the app's own UI.
+ * The page is read with an injected script and never shown directly.
+ */
+class SourcePage(
+    private val host: FrameLayout,
+    private val script: String,
+    private val onResult: (JSONObject) -> Unit,
+    private val onFailure: (String) -> Unit,
+) {
+    var web: WebView? = null
+        private set
+    var url: String = ""
+        private set
+    private var generation = 0L
+    private var committed = false
+    private var installed = false
+    private var checking = false
+
+    val isCommitted get() = committed
+
+    fun load(target: String) {
+        url = target
+        val view = web ?: create()
+        generation++
+        committed = false; installed = false; checking = false
+        view.onResume()
+        view.loadUrl(target)
+    }
+
+    fun reload() { if (url.isNotEmpty()) load(url) }
+
+    fun pause() { web?.onPause() }
+    fun resume() { web?.onResume() }
+
+    /** Runs [expression] (a JS expression returning a JSON string) once the reader is installed. */
+    fun poll(expression: String) {
+        val view = web ?: return
+        if (!committed || checking) return
+        val token = generation
+        checking = true
+        val guarded = "window.PickupExtract?$expression:'install'"
+        val code = if (installed) guarded else "$script\n;$guarded"
+        view.evaluateJavascript(code) { raw ->
+            if (view !== web || token != generation) return@evaluateJavascript
+            checking = false
+            val result = Official.parseResult(raw) ?: return@evaluateJavascript
+            if (result.optString("state") == "install") { installed = false; return@evaluateJavascript }
+            installed = true
+            onResult(result)
+        }
+    }
+
+    fun destroy() {
+        val view = web ?: return
+        web = null
+        view.stopLoading()
+        view.webViewClient = WebViewClient()
+        view.webChromeClient = null
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+    }
+
+    private fun create(): WebView {
+        val view = WebView(host.context)
+        Official.configure(view)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        view.isFocusable = false
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                val target = request.url.toString()
+                if (!Official.isAllowed(target)) return true
+                if (request.isForMainFrame && Official.isAuth(target)) {
+                    onResult(JSONObject().put("state", "login"))
+                    return true
+                }
+                return false
+            }
+
+            override fun onPageStarted(v: WebView, started: String?, favicon: Bitmap?) {
+                if (v !== web) return
+                generation++
+                committed = false; installed = false; checking = false
+                if (Official.isAuth(started)) {
+                    v.stopLoading()
+                    onResult(JSONObject().put("state", "login"))
+                }
+            }
+
+            override fun onPageCommitVisible(v: WebView, committedUrl: String?) {
+                if (v === web) committed = true
+            }
+
+            override fun onPageFinished(v: WebView, finished: String?) {
+                CookieManager.getInstance().flush()
+                if (v === web) committed = true
+            }
+
+            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (v === web && request.isForMainFrame) onFailure("网络连接失败，请检查网络后重试")
+            }
+
+            override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                if (v === web) onFailure("安全连接验证失败，请检查网络后重试")
+            }
+
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (v === web) {
+                    destroy()
+                    onFailure("页面组件已停止，请刷新")
+                }
+                return true
+            }
+        }
+        // Full-size and visible (so the page lays out and runs normally), but covered by the opaque UI.
+        host.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        web = view
+        return view
+    }
+}
