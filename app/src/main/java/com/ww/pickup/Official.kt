@@ -23,6 +23,13 @@ object Official {
         "https://pages-fast.m.taobao.com/wow/z/uniapp/1100333/last-mile-fe/m-end-school-tab/home"
     const val CAINIAO_IDENTITY = "https://page.cainiao.com/cn-app-web/identity-code/index.html#/"
 
+    /** Origins where the capture hook and reader are injected at document start. */
+    val SCRIPT_ORIGINS = setOf(
+        "https://*.taobao.com", "https://*.tmall.com", "https://*.cainiao.com", "https://*.alipay.com",
+        "https://pages-fast.m.taobao.com", "https://pages.m.taobao.com", "https://h5.m.taobao.com",
+        "https://page.cainiao.com", "https://market.m.taobao.com",
+    )
+
     private val ROOTS = listOf("taobao.com", "tmall.com", "alipay.com", "cainiao.com", "alibaba.com")
     private val IMAGE_ROOTS = ROOTS + listOf("alicdn.com", "taobaocdn.com", "tbcdn.cn")
 

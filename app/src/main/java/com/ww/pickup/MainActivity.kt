@@ -63,6 +63,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var parcelsStateText: TextView
     private lateinit var parcelsStateAction: MaterialButton
     private lateinit var parcelCount: TextView
+    private lateinit var parcelsStateAction2: MaterialButton
+    private lateinit var headerBadge: TextView
+    private lateinit var parcelsHeader: View
+    private lateinit var signedSection: View
+    private lateinit var signedList: LinearLayout
+    private lateinit var signedCount: TextView
+    private lateinit var signedToggle: TextView
 
     private var identityPhase = Phase.LOADING
     private var parcelsPhase = Phase.LOADING
@@ -78,6 +85,12 @@ class MainActivity : AppCompatActivity() {
     private val bitmaps = arrayOfNulls<Bitmap>(2)
     private var officialCode = ""
     private var parcels: List<Parcel> = emptyList()
+    private var signed: List<Parcel> = emptyList()
+    private var signedExpanded = false
+    private var parcelsSource_: String = ""
+    private var lastParcelsResult: JSONObject? = null
+    private var identityMtop: JSONObject? = null
+    private var parcelsAutoRetried = false
     private var skeletonPulse: ValueAnimator? = null
     private var viewer: CodeViewer? = null
 
@@ -105,9 +118,10 @@ class MainActivity : AppCompatActivity() {
         bindViews()
 
         val script = Official.readAsset(this, "pickup-extract.js")
+        val hook = Official.readAsset(this, "pickup-hook.js")
         val host = findViewById<android.widget.FrameLayout>(R.id.source_host)
-        identitySource = SourcePage(host, script, ::onIdentity) { msg -> identityFailed(msg) }
-        parcelsSource = SourcePage(host, script, ::onParcels) { msg -> parcelsFailed(msg) }
+        identitySource = SourcePage("identity", host, hook, script, ::onIdentity) { msg -> identityFailed(msg) }
+        parcelsSource = SourcePage("parcels", host, hook, script, ::onParcels) { msg -> parcelsFailed(msg) }
 
         showCodeRequested = intent?.action == ACTION_SHOW_CODE
         buildSkeleton()
@@ -145,6 +159,18 @@ class MainActivity : AppCompatActivity() {
         parcelsStateText = findViewById(R.id.parcels_state_text)
         parcelsStateAction = findViewById(R.id.parcels_state_action)
         parcelCount = findViewById(R.id.parcel_count)
+        parcelsStateAction2 = findViewById(R.id.parcels_state_action2)
+        headerBadge = findViewById(R.id.header_badge)
+        parcelsHeader = findViewById(R.id.parcels_header)
+        signedSection = findViewById(R.id.signed_section)
+        signedList = findViewById(R.id.signed_list)
+        signedCount = findViewById(R.id.signed_count)
+        signedToggle = findViewById(R.id.signed_toggle)
+        headerBadge.setOnClickListener { scrollToParcels() }
+        findViewById<View>(R.id.signed_header).setOnClickListener {
+            signedExpanded = !signedExpanded
+            renderSigned()
+        }
 
         swipe.setColorSchemeColors(ContextCompat.getColor(this, R.color.accent))
         swipe.setProgressBackgroundColorSchemeColor(ContextCompat.getColor(this, R.color.card))
@@ -205,8 +231,10 @@ class MainActivity : AppCompatActivity() {
         identitySource.load(Official.TAOBAO_IDENTITY)
     }
 
-    private fun reloadParcels(showLoading: Boolean) {
+    private fun reloadParcels(showLoading: Boolean, auto: Boolean = false) {
+        if (!auto) parcelsAutoRetried = false
         parcelsStartedAt = SystemClock.elapsedRealtime()
+        lastParcelsResult = null
         if (showLoading || parcelsPhase != Phase.READY) setParcelsPhase(Phase.LOADING)
         parcelsSource.load(Official.TAOBAO_PARCELS)
     }
@@ -224,10 +252,17 @@ class MainActivity : AppCompatActivity() {
                 identityFailed("身份码暂未加载出来")
             }
         }
-        if (parcelsPhase == Phase.LOADING && now - parcelsStartedAt > 22_000) {
-            if (parcelsPhase == Phase.LOADING) parcelsFailed("包裹列表暂未加载出来")
+        if (parcelsPhase == Phase.LOADING) {
+            val elapsed = now - parcelsStartedAt
+            if (!parcelsSource.isCommitted && elapsed > 7_000 && !parcelsAutoRetried) {
+                // The hidden page never started rendering: reload it once.
+                parcelsAutoRetried = true
+                reloadParcels(showLoading = false, auto = true)
+            } else if (elapsed > PARCELS_TIMEOUT) {
+                settleParcelsOnTimeout()
+            }
         }
-        if (swipe.isRefreshing && (identityPhase != Phase.LOADING && parcelsPhase != Phase.LOADING || now - parcelsStartedAt > 22_000)) {
+        if (swipe.isRefreshing && (identityPhase != Phase.LOADING && parcelsPhase != Phase.LOADING || now - parcelsStartedAt > PARCELS_TIMEOUT)) {
             swipe.isRefreshing = false
         }
     }
@@ -265,6 +300,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (images.length() < 2 && bitmaps[1] != null) { bitmaps[1] = null; imageKeys[1] = null; showCodeImages() }
+        identityMtop = result.optJSONObject("mtop")
+        if (parcelsPhase == Phase.LOGIN) reloadParcels(showLoading = true)
+        else if (parcelsPhase != Phase.READY) mergeIdentityPackages()
         officialCode = result.optString("code")
         val phone = result.optString("phone")
         phoneText.text = phone
@@ -320,26 +358,52 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- parcels
 
+    private fun parseList(items: JSONArray?, keepCode: Boolean): List<Parcel> {
+        if (items == null) return emptyList()
+        return (0 until items.length()).mapNotNull { i ->
+            val o = items.optJSONObject(i) ?: return@mapNotNull null
+            val detail = o.optJSONArray("detail")
+            Parcel(
+                station = o.optString("station"),
+                code = if (keepCode) o.optString("code") else "",
+                company = o.optString("company"),
+                time = o.optString("time"),
+                detail = if (detail == null) "" else (0 until detail.length()).map { detail.optString(it) }
+                    .filter { it.isNotEmpty() }.joinToString(" · "),
+            )
+        }
+    }
+
     private fun onParcels(result: JSONObject) {
+        lastParcelsResult = result
+        val elapsed = SystemClock.elapsedRealtime() - parcelsStartedAt
         when (result.optString("state")) {
-            "login" -> onLoggedOut()
-            "empty" -> { parcels = emptyList(); renderParcels(); setParcelsPhase(Phase.EMPTY) }
-            "action" -> setParcelsPhase(Phase.ACTION)
-            "unknown" -> if (parcelsPhase == Phase.LOADING &&
-                SystemClock.elapsedRealtime() - parcelsStartedAt > 8_000) setParcelsPhase(Phase.UNKNOWN)
-            "ready" -> {
-                val items = result.optJSONArray("items") ?: JSONArray()
-                val list = (0 until items.length()).map { i ->
-                    val o = items.getJSONObject(i)
-                    val detail = o.optJSONArray("detail")
-                    Parcel(
-                        station = o.optString("station"),
-                        code = o.optString("code"),
-                        company = o.optString("company"),
-                        time = o.optString("time"),
-                        detail = if (detail == null) "" else (0 until detail.length()).joinToString(" · ") { detail.optString(it) },
-                    )
+            "login" -> {
+                // The identity page proves the session works; the package page alone asking to verify is not a logout.
+                if (identityPhase == Phase.READY) {
+                    if (parcelsPhase == Phase.LOADING) {
+                        parcelsStateText.text = "官方包裹页要求重新验证，可打开官方列表完成"
+                        setParcelsPhase(Phase.ACTION)
+                    }
+                } else onLoggedOut()
+            }
+            "empty" -> {
+                updateSigned(parseList(result.optJSONArray("signed"), keepCode = false))
+                parcelsSource_ = result.optString("source")
+                if (parcelsPhase != Phase.EMPTY || parcels.isNotEmpty()) {
+                    parcels = emptyList(); renderParcels(); setParcelsPhase(Phase.EMPTY)
                 }
+                mergeIdentityPackages()
+            }
+            "action" -> if (parcelsPhase == Phase.LOADING) {
+                parcelsStateText.text = "例如绑定手机号，完成后即可查看待取包裹"
+                setParcelsPhase(Phase.ACTION)
+            }
+            "unknown" -> if (parcelsPhase == Phase.LOADING && elapsed > PARCELS_TIMEOUT / 2) setParcelsPhase(Phase.UNKNOWN)
+            "ready" -> {
+                val list = parseList(result.optJSONArray("items"), keepCode = true)
+                updateSigned(parseList(result.optJSONArray("signed"), keepCode = false))
+                parcelsSource_ = result.optString("source")
                 if (list != parcels || parcelsPhase != Phase.READY) {
                     parcels = list
                     renderParcels()
@@ -350,10 +414,83 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Packages found in JSON the identity page loaded, used when the package page shows none. */
+    private fun mergeIdentityPackages() {
+        val mtop = identityMtop ?: return
+        val list = parseList(mtop.optJSONArray("pending"), keepCode = true)
+        if (signed.isEmpty()) updateSigned(parseList(mtop.optJSONArray("signed"), keepCode = false))
+        if (list.isEmpty() || parcelsPhase == Phase.READY) return
+        parcels = list
+        parcelsSource_ = "json(identity)"
+        renderParcels()
+        setParcelsPhase(Phase.READY)
+    }
+
+    /** Hard stop for the package list: never leave the skeleton up. */
+    private fun settleParcelsOnTimeout() {
+        val r = lastParcelsResult
+        mergeIdentityPackages()
+        if (parcelsPhase != Phase.LOADING) return
+        val count = r?.let { if (it.has("count") && !it.isNull("count")) it.optInt("count", -1) else -1 } ?: -1
+        val idCount = identityMtop?.let { if (it.has("count") && !it.isNull("count")) it.optInt("count", -1) else -1 } ?: -1
+        if (count == 0 || idCount == 0 || r?.optString("state") == "empty") {
+            parcels = emptyList(); renderParcels(); setParcelsPhase(Phase.EMPTY)
+        } else {
+            parcelsFailed(if (r == null) "官方包裹页没有响应" else "没能从官方页面读到包裹信息")
+        }
+    }
+
     private fun parcelsFailed(message: String) {
         if (parcelsPhase == Phase.LOGIN) return
         parcelsStateText.text = message
         setParcelsPhase(Phase.ERROR)
+    }
+
+    private fun updateSigned(list: List<Parcel>) {
+        if (list == signed) return
+        signed = list
+        renderSigned()
+    }
+
+    private fun renderSigned() {
+        signedSection.visibility = if (signed.isEmpty() || loggedOutShown) View.GONE else View.VISIBLE
+        signedCount.text = if (signed.isEmpty()) "" else signed.size.toString()
+        signedToggle.text = if (signedExpanded) "收起" else "展开"
+        signedList.removeAllViews()
+        signedList.visibility = if (signedExpanded) View.VISIBLE else View.GONE
+        if (!signedExpanded) return
+        val inflater = LayoutInflater.from(this)
+        signed.forEach { p ->
+            val row = inflater.inflate(R.layout.item_signed, signedList, false)
+            val title = listOf(p.company, p.station).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "已签收包裹" }
+            row.findViewById<TextView>(R.id.signed_title).text = title
+            val meta = listOf(p.time, p.detail).filter { it.isNotEmpty() }.joinToString(" · ")
+            row.findViewById<TextView>(R.id.signed_meta).apply { text = meta; visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE }
+            signedList.addView(row)
+        }
+    }
+
+    private fun scrollToParcels() {
+        scroll.smoothScrollTo(0, maxOf(0, parcelsHeader.top - (8 * resources.displayMetrics.density).toInt()))
+        if (parcelsPhase == Phase.ERROR || parcelsPhase == Phase.UNKNOWN) reloadParcels(showLoading = true)
+    }
+
+    private fun updateBadge() {
+        val (label, accent) = when {
+            loggedOutShown -> "未登录" to false
+            parcelsPhase == Phase.READY && parcels.isNotEmpty() -> "${parcels.size} 个待取" to true
+            parcelsPhase == Phase.READY || parcelsPhase == Phase.EMPTY -> "暂无待取" to false
+            parcelsPhase == Phase.LOADING -> "查询中…" to false
+            else -> "待取 · 未知" to false
+        }
+        headerBadge.text = label
+        headerBadge.setBackgroundResource(if (accent) R.drawable.bg_pill_accent else R.drawable.bg_pill_muted)
+        headerBadge.setTextColor(ContextCompat.getColor(this, if (accent) R.color.accent_fg else R.color.muted))
+        headerBadge.contentDescription = "$label，轻触查看包裹"
+        findViewById<TextView>(R.id.subtitle).text = when {
+            accent -> "有 ${parcels.size} 个快递待取 · 扫码取件"
+            else -> "菜鸟驿站 · 扫码取件"
+        }
     }
 
     private fun renderParcels() {
@@ -373,6 +510,7 @@ class MainActivity : AppCompatActivity() {
             val codeBox = card.findViewById<View>(R.id.code_box)
             card.findViewById<TextView>(R.id.code).text = p.code
             codeBox.visibility = if (p.code.isEmpty()) View.GONE else View.VISIBLE
+            card.findViewById<View>(R.id.show_code).setOnClickListener { showCodeNow() }
             card.contentDescription = listOf(station.text, metaText, if (p.code.isEmpty()) "" else "取件码 ${p.code}")
                 .filter { it.isNotEmpty() }.joinToString("，")
             card.alpha = 0f
@@ -384,6 +522,15 @@ class MainActivity : AppCompatActivity() {
         parcelCount.visibility = if (parcels.isEmpty()) View.GONE else View.VISIBLE
     }
 
+    private fun showCodeNow() {
+        if (identityPhase == Phase.READY) openViewer()
+        else {
+            showCodeRequested = true
+            scroll.smoothScrollTo(0, 0)
+            if (identityPhase == Phase.ERROR) reloadIdentity(showLoading = true)
+        }
+    }
+
     private fun setParcelsPhase(phase: Phase) {
         parcelsPhase = phase
         parcelsSkeleton.visibility = if (phase == Phase.LOADING) View.VISIBLE else View.GONE
@@ -391,10 +538,12 @@ class MainActivity : AppCompatActivity() {
         if (phase != Phase.READY) parcelCount.visibility = View.GONE
         val showState = phase == Phase.EMPTY || phase == Phase.ERROR || phase == Phase.UNKNOWN || phase == Phase.ACTION
         parcelsStateAction.visibility = View.GONE
+        parcelsStateAction2.visibility = View.GONE
         when (phase) {
             Phase.EMPTY -> {
                 parcelsStateTitle.text = "暂无待取包裹"
                 parcelsStateText.text = "有新包裹到站后会显示在这里"
+                stateAction2("查看官方列表") { openOfficial(Official.TAOBAO_PARCELS, "待取包裹") }
             }
             Phase.UNKNOWN -> {
                 parcelsStateTitle.text = "暂时无法整理包裹信息"
@@ -403,21 +552,28 @@ class MainActivity : AppCompatActivity() {
             }
             Phase.ACTION -> {
                 parcelsStateTitle.text = "需要在官方页面完成设置"
-                parcelsStateText.text = "例如绑定手机号，完成后即可查看待取包裹"
                 stateAction("打开官方页面") { openOfficial(Official.TAOBAO_PARCELS, "待取包裹") }
             }
             Phase.ERROR -> {
-                parcelsStateTitle.text = "包裹列表加载失败"
+                parcelsStateTitle.text = "读取失败"
                 stateAction("重试") { reloadParcels(showLoading = true) }
+                stateAction2("查看官方列表") { openOfficial(Official.TAOBAO_PARCELS, "待取包裹") }
             }
             else -> Unit
         }
+        updateBadge()
         if (showState && parcelsState.visibility != View.VISIBLE) {
             parcelsState.alpha = 0f
             parcelsState.visibility = View.VISIBLE
             parcelsState.animate().alpha(1f).setDuration(220).start()
         } else if (!showState) parcelsState.visibility = View.GONE
         updatePulse()
+    }
+
+    private fun stateAction2(label: String, action: () -> Unit) {
+        parcelsStateAction2.text = label
+        parcelsStateAction2.setOnClickListener { action() }
+        parcelsStateAction2.visibility = View.VISIBLE
     }
 
     private fun stateAction(label: String, action: () -> Unit) {
@@ -430,9 +586,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun onLoggedOut() {
         identityPhase = Phase.LOGIN
-        parcelsPhase = Phase.LOGIN
         clearCodeData()
         parcels = emptyList(); renderParcels()
+        signed = emptyList(); identityMtop = null
+        setParcelsPhase(Phase.LOGIN)
         swipe.isRefreshing = false
         setLoggedOut(true)
         updatePulse()
@@ -450,6 +607,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             loggedOut.animate().alpha(0f).setDuration(200).withEndAction { loggedOut.visibility = View.GONE }.start()
         }
+        renderSigned()
+        updateBadge()
     }
 
     private fun clearCodeData() {
@@ -476,16 +635,72 @@ class MainActivity : AppCompatActivity() {
         val menu = PopupMenu(this, anchor)
         menu.menu.add(0, 1, 0, "官方身份码页面")
         menu.menu.add(0, 2, 1, "官方待取包裹页面")
-        if (!loggedOutShown) menu.menu.add(0, 3, 2, "退出登录")
+        menu.menu.add(0, 4, 2, "导出诊断信息")
+        if (!loggedOutShown) menu.menu.add(0, 3, 3, "退出登录")
         menu.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> openOfficial(Official.TAOBAO_IDENTITY, "身份码")
                 2 -> openOfficial(Official.TAOBAO_PARCELS, "待取包裹")
                 3 -> confirmLogout()
+                4 -> exportDiagnostics()
             }
             true
         }
         menu.show()
+    }
+
+    // ---------------------------------------------------------------- diagnostics
+
+    private fun exportDiagnostics() {
+        val sb = StringBuilder()
+        val version = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+        val webPkg = try { androidx.webkit.WebViewCompat.getCurrentWebViewPackage(this)?.let { "${it.packageName} ${it.versionName}" } } catch (e: Exception) { null }
+        sb.append("取件 诊断信息\n")
+        sb.append("版本 $version · Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT}) · WebView ${webPkg ?: "?"}\n")
+        sb.append("时间 ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.ROOT).format(java.util.Date())}\n")
+        sb.append("身份码状态 $identityPhase · 包裹状态 $parcelsPhase · 来源 ${parcelsSource_.ifEmpty { "-" }} · 待取 ${parcels.size} · 近日签收 ${signed.size}\n")
+        sb.append("最后包裹结果 ${lastParcelsResult?.let { r -> "state=" + r.optString("state") + " source=" + r.optString("source") + " count=" + r.opt("count") + " apis=" + r.opt("apis") } ?: "-"}\n")
+        sb.append("身份码页 JSON 包裹 ${identityMtop?.let { "pending=" + (it.optJSONArray("pending")?.length() ?: 0) + " count=" + it.opt("count") + " apis=" + it.opt("apis") } ?: "-"}\n")
+        val sources = listOf(identitySource, parcelsSource)
+        val results = arrayOfNulls<JSONObject>(sources.size)
+        var pending = sources.size
+        val deliver = {
+            sources.forEachIndexed { i, src ->
+                sb.append("\n===== 隐藏页面: ${src.name} =====\n")
+                sb.append("当前 URL: ${Diagnostics.cleanUrl(src.currentUrl)}\n")
+                sb.append("标题: ${src.title}\n")
+                sb.append("document-start 注入: ${src.documentStart} · 已提交: ${src.isCommitted} · 加载后 ${src.sinceLoad / 1000}s\n")
+                sb.append("导航记录:\n")
+                src.events.forEach { sb.append("  ").append(it).append('\n') }
+                val d = results[i]
+                if (d == null) sb.append("页面读取器无响应\n")
+                else {
+                    sb.append("页面状态: readyState=${d.optString("readyState")} hook=${d.optBoolean("hook")} 捕获=${d.optInt("captured")} DOM变化=${d.optInt("mutations")} 流程=${d.optString("flowStep")} 解析=${d.optString("parcelsState")}\n")
+                    sb.append("状态页签: ${d.optString("tabs")} (计数 ${d.opt("tabCount")})\n")
+                    sb.append("JSON 包裹: ${d.optJSONObject("jsonPackages")}\n")
+                    val apis = d.optJSONArray("apis")
+                    sb.append("最近 mtop 接口 (${apis?.length() ?: 0}):\n")
+                    if (apis != null) for (k in 0 until apis.length()) {
+                        val a = apis.optJSONObject(k) ?: continue
+                        sb.append("- ${a.optString("api")} [${a.optString("via")}, ${a.optString("ago")} 前]\n  ${a.optString("json")}\n")
+                    }
+                    sb.append("页面文字 (截断):\n${d.optString("text")}\n")
+                }
+            }
+            val text = Diagnostics.mask(sb.toString())
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "取件 诊断信息")
+                .putExtra(Intent.EXTRA_TEXT, if (text.length > 90_000) text.take(90_000) + "\n…(截断)" else text)
+            startActivity(Intent.createChooser(send, "导出诊断信息"))
+        }
+        android.widget.Toast.makeText(this, "正在收集诊断信息…", android.widget.Toast.LENGTH_SHORT).show()
+        sources.forEachIndexed { i, src ->
+            src.diag { d ->
+                results[i] = d
+                pending--
+                if (pending == 0 && !isFinishing) deliver()
+            }
+        }
     }
 
     private fun confirmLogout() {
@@ -582,5 +797,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_SHOW_CODE = "com.ww.pickup.action.SHOW_CODE"
+        private const val PARCELS_TIMEOUT = 12_000L
     }
 }

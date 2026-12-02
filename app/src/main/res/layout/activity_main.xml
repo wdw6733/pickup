@@ -20,6 +20,11 @@
                 <TextView android:id="@+id/subtitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="菜鸟驿站 · 扫码取件" android:textColor="@color/muted" android:textSize="13sp" />
             </LinearLayout>
+            <TextView android:id="@+id/header_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginEnd="4dp" android:background="@drawable/bg_pill_muted" android:foreground="?attr/selectableItemBackgroundBorderless"
+                android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+                android:minHeight="32dp" android:gravity="center" android:text="查询中…" android:textColor="@color/muted"
+                android:textSize="13sp" android:textStyle="bold" android:contentDescription="待取包裹状态，轻触查看" />
             <ImageButton android:id="@+id/more" android:layout_width="48dp" android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="更多"
                 android:src="@drawable/ic_more" app:tint="@color/fg" />
@@ -95,7 +100,7 @@
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
-                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        <LinearLayout android:id="@+id/parcels_header" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="28dp" android:layout_marginBottom="10dp" android:gravity="center_vertical"
                             android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="待取包裹"
@@ -125,9 +130,32 @@
                             <TextView android:id="@+id/parcels_state_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp" android:gravity="center" android:paddingStart="24dp" android:paddingEnd="24dp"
                                 android:textColor="@color/muted" android:textSize="13sp" />
-                            <com.google.android.material.button.MaterialButton android:id="@+id/parcels_state_action"
-                                style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content"
-                                android:layout_height="wrap_content" android:layout_marginTop="12dp" android:visibility="gone" />
+                            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp" android:orientation="horizontal">
+                                <com.google.android.material.button.MaterialButton android:id="@+id/parcels_state_action"
+                                    style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" android:visibility="gone" />
+                                <com.google.android.material.button.MaterialButton android:id="@+id/parcels_state_action2"
+                                    style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content" android:layout_marginStart="8dp" android:visibility="gone" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/signed_section" android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:layout_marginTop="20dp" android:orientation="vertical" android:visibility="gone">
+                            <LinearLayout android:id="@+id/signed_header" android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:background="?attr/selectableItemBackground" android:gravity="center_vertical"
+                                android:minHeight="44dp" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
+                                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="近日签收"
+                                    android:textColor="@color/fg" android:textSize="15sp" android:textStyle="bold" />
+                                <TextView android:id="@+id/signed_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp" android:textColor="@color/muted" android:textSize="13sp" />
+                                <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                                <TextView android:id="@+id/signed_toggle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                                    android:text="展开" android:textColor="@color/muted" android:textSize="13sp" />
+                            </LinearLayout>
+                            <LinearLayout android:id="@+id/signed_list" android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:orientation="vertical" android:visibility="gone" />
                         </LinearLayout>
                     </LinearLayout>
                 </androidx.core.widget.NestedScrollView>
