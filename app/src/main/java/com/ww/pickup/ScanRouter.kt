@@ -37,7 +37,10 @@ object ScanRouter {
     fun route(raw: String): Route {
         val text = raw.trim()
         if (text.isEmpty()) return Route.Raw(raw, null)
-        webUrl(text)?.let { return Route.Web(it, "link") }
+        webUrl(text)?.let { link ->
+            stationPage(link)?.let { return Route.Web(it, "station") }
+            return Route.Web(link, "link")
+        }
         val scheme = SCHEME.find(text)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
         if (scheme != null) {
             embedded(text, 0)?.let { return Route.Web(it, "embedded") }
@@ -65,6 +68,35 @@ object ScanRouter {
         val host = rest.substringBefore('/').substringBefore('?').substringBefore('#')
         if (host.isEmpty() || host.contains('@')) return null
         return "https://$rest"
+    }
+
+    /**
+     * The station's "扫码取件" sticker points at a Cainiao middle page (page.cainiao.com … combined-pickup-code-relink?stationCode=…&from=YZ).
+     * That page only forwards to Taobao's pickup page when it runs inside the Taobao app; in a normal browser it tries to
+     * wake an app or sends you to a Cainiao login. Go straight to the Taobao page it would open, which uses the Taobao login
+     * this app already holds. Mirrors the middle page's own mapping (from XY → school tab, XN/YZ → pickup platform).
+     */
+    fun stationPage(url: String): String? {
+        if (!url.contains("combined-pickup-code-relink")) return null
+        val host = url.removePrefix("https://").substringBefore('/').substringBefore('?').lowercase(Locale.ROOT)
+        if (host != "cainiao.com" && !host.endsWith(".cainiao.com")) return null
+        val p = params(url).toMap()
+        val station = p["stationCode"]?.trim().orEmpty()
+        if (station.isEmpty() || !station.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return null
+        val from = p["from"]?.trim()?.uppercase(Locale.ROOT).takeUnless { it.isNullOrEmpty() } ?: "XN"
+        val (appId, appPath) = if (from == "XY") "1100333" to "m-end-school-tab" else "1100731" to "m-end-pickup-platform"
+        val q = LinkedHashMap<String, String>()
+        q["forceThemis"] = "true"; q["skeleton"] = "true"
+        q["stationCode"] = station; q["from"] = from; q["source"] = "ST_SCAN"
+        q["x-ssr"] = "true"; q["exp"] = p["exp"].orEmpty()
+        val created = p["createTime"]; val grp = p["cbntGrpId"]
+        if (!created.isNullOrEmpty() && !grp.isNullOrEmpty()) {
+            q["createTime"] = created; q["cbntGrpId"] = grp; q["checkTime"] = "1"; q["subSource"] = "CABINET"
+        }
+        val now = System.currentTimeMillis().toString()
+        q["middleStart"] = now; q["landStart"] = now
+        val qs = q.entries.joinToString("&") { java.net.URLEncoder.encode(it.key, "UTF-8") + "=" + java.net.URLEncoder.encode(it.value, "UTF-8") }
+        return "https://pages-fast.m.taobao.com/wow/z/uniapp/$appId/last-mile-fe/$appPath/home?$qs"
     }
 
     fun isWeb(text: String?): Boolean = text != null && webUrl(text) != null

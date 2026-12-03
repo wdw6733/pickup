@@ -7,7 +7,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.Manifest
+import android.content.pm.PackageManager
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -63,7 +66,7 @@ class WebActivity : AppCompatActivity() {
         login = intent.getStringExtra(EXTRA_MODE) == MODE_LOGIN
         scan = intent.getStringExtra(EXTRA_MODE) == MODE_SCAN
         target = intent.getStringExtra(EXTRA_URL).orEmpty()
-        if (scan) target = ScanRouter.webUrl(target).orEmpty()
+        if (scan) target = ScanRouter.webUrl(target)?.let { ScanRouter.stationPage(it) ?: it }.orEmpty()
         if (if (scan) target.isEmpty() else !Official.isAllowed(target)) { finish(); return }
         fixedTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         titleText = findViewById(R.id.title)
@@ -94,7 +97,14 @@ class WebActivity : AppCompatActivity() {
                 titleText.text = if (t.isEmpty() || t.startsWith("http") || t.contains("://")) fixedTitle else t
             }
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                if (!scan || !trustedGeoOrigin(origin)) { callback.invoke(origin, false, false); return }
+                if (hasLocationPermission()) { callback.invoke(origin, true, false); return }
+                pendingGeo = origin to callback
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
+            }
         }
+        if (scan) web.settings.setGeolocationEnabled(true)
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
@@ -147,7 +157,11 @@ class WebActivity : AppCompatActivity() {
      */
     private fun scanNavigation(view: WebView, request: WebResourceRequest, url: String): Boolean {
         val lower = url.lowercase(java.util.Locale.ROOT)
-        if (lower.startsWith("https://")) return false
+        if (lower.startsWith("https://")) {
+            val station = if (request.isForMainFrame) ScanRouter.stationPage(url) else null
+            if (station != null) { ScanState.event("station-rewrite", station); view.loadUrl(station); return true }
+            return false
+        }
         if (lower.startsWith("http://")) {
             ScanRouter.webUrl(url)?.let { if (request.isForMainFrame) view.loadUrl(it) }
             return true
@@ -161,6 +175,28 @@ class WebActivity : AppCompatActivity() {
             Toast.makeText(this, "页面想打开其他应用（${url.substringBefore(':')}），已拦截", Toast.LENGTH_SHORT).show()
         }
         return true
+    }
+
+    private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
+
+    private fun hasLocationPermission() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Location is only offered to the official Taobao / Cainiao pages (the pickup page may check you are at the station). */
+    private fun trustedGeoOrigin(origin: String): Boolean {
+        val host = origin.removePrefix("https://").substringBefore('/').substringBefore(':').lowercase(java.util.Locale.ROOT)
+        if (!origin.startsWith("https://")) return false
+        return listOf("taobao.com", "cainiao.com", "tmall.com").any { host == it || host.endsWith(".$it") }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_LOCATION) return
+        val (origin, cb) = pendingGeo ?: return
+        pendingGeo = null
+        cb.invoke(origin, hasLocationPermission(), false)
     }
 
     override fun onResume() {
@@ -224,6 +260,7 @@ class WebActivity : AppCompatActivity() {
         const val MODE_LOGIN = "login"
         const val MODE_BROWSE = "browse"
         const val MODE_SCAN = "scan"
+        private const val REQ_LOCATION = 41
         private val LOGIN_ORIGINS = setOf(
             "https://login.m.taobao.com", "https://login.taobao.com", "https://passport.taobao.com",
             "https://login.tmall.com", "https://pages-fast.m.taobao.com", "https://pages.m.taobao.com",
