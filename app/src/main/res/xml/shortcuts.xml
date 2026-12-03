@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="scan_pickup" android:enabled="true" android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan" android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent android:action="com.ww.pickup.action.SCAN" android:targetPackage="com.ww.pickup" android:targetClass="com.ww.pickup.MainActivity" />
+    </shortcut>
     <shortcut android:shortcutId="show_code" android:enabled="true" android:icon="@drawable/ic_shortcut_code"
         android:shortcutShortLabel="@string/shortcut_show_code" android:shortcutLongLabel="@string/shortcut_show_code_long">
         <intent android:action="com.ww.pickup.action.SHOW_CODE" android:targetPackage="com.ww.pickup" android:targetClass="com.ww.pickup.MainActivity" />

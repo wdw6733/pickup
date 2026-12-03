@@ -29,6 +29,8 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
  * Shows an official Taobao / Cainiao page full-screen.
  * MODE_LOGIN: the user signs in on the official page (phone + SMS); closes itself once the identity code is reachable.
  * MODE_BROWSE: plain official page, e.g. to finish a step the official site asks for.
+ * MODE_SCAN: the page a scanned QR code points to (any https host), with the same cookie store, so the
+ *   official pickup page opens already signed in; a login redirect is completed in place and the page continues.
  */
 class WebActivity : AppCompatActivity() {
 
@@ -37,6 +39,9 @@ class WebActivity : AppCompatActivity() {
     private lateinit var hostText: TextView
     private val handler = Handler(Looper.getMainLooper())
     private var login = false
+    private var scan = false
+    private lateinit var titleText: TextView
+    private var fixedTitle = ""
     private var target = ""
     private var extractScript = ""
     private var chromeScript = ""
@@ -56,9 +61,13 @@ class WebActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_web)
         login = intent.getStringExtra(EXTRA_MODE) == MODE_LOGIN
+        scan = intent.getStringExtra(EXTRA_MODE) == MODE_SCAN
         target = intent.getStringExtra(EXTRA_URL).orEmpty()
-        if (!Official.isAllowed(target)) { finish(); return }
-        findViewById<TextView>(R.id.title).text = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        if (scan) target = ScanRouter.webUrl(target).orEmpty()
+        if (if (scan) target.isEmpty() else !Official.isAllowed(target)) { finish(); return }
+        fixedTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        titleText = findViewById(R.id.title)
+        titleText.text = fixedTitle
         hostText = findViewById(R.id.host)
         progress = findViewById(R.id.progress)
         findViewById<View>(R.id.close).setOnClickListener { finish() }
@@ -78,11 +87,18 @@ class WebActivity : AppCompatActivity() {
                 progress.setProgressCompat(newProgress, true)
                 progress.visibility = if (newProgress >= 100) View.INVISIBLE else View.VISIBLE
             }
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                if (!scan) return
+                val t = title.orEmpty().trim()
+                // Ignore titles that are just the address while the page loads.
+                titleText.text = if (t.isEmpty() || t.startsWith("http") || t.contains("://")) fixedTitle else t
+            }
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
+                if (scan) return scanNavigation(view, request, url)
                 if (Official.isAllowed(url)) return false
                 if (request.isForMainFrame && request.hasGesture()) {
                     Toast.makeText(this@WebActivity, "此链接需在其他应用中打开，已拦截", Toast.LENGTH_SHORT).show()
@@ -91,14 +107,19 @@ class WebActivity : AppCompatActivity() {
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 hostText.text = Official.hostOf(url)
+                if (scan) ScanState.event("start", url)
             }
             override fun onPageFinished(view: WebView, url: String?) {
                 CookieManager.getInstance().flush()
                 hostText.text = Official.hostOf(url)
+                if (scan) ScanState.event("finish", url)
                 if (Official.isAllowed(url)) view.evaluateJavascript(chromeScript, null)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) Toast.makeText(this@WebActivity, "网络连接失败，请检查网络", Toast.LENGTH_SHORT).show()
+                if (request.isForMainFrame) {
+                    if (scan) ScanState.event("error ${error.errorCode} ${error.description}", request.url.toString())
+                    Toast.makeText(this@WebActivity, "网络连接失败，请检查网络", Toast.LENGTH_SHORT).show()
+                }
             }
             override fun onReceivedSslError(view: WebView, h: SslErrorHandler, error: SslError) {
                 h.cancel()
@@ -117,6 +138,29 @@ class WebActivity : AppCompatActivity() {
             }
         })
         web.loadUrl(target)
+    }
+
+    /**
+     * Scanned pages may live on any https host and may hop through short links and login pages.
+     * http is upgraded to https (the app never loads cleartext); app links (taobao://, tbopen://…) are
+     * unwrapped to the web page they carry, otherwise blocked and noted for diagnostics.
+     */
+    private fun scanNavigation(view: WebView, request: WebResourceRequest, url: String): Boolean {
+        val lower = url.lowercase(java.util.Locale.ROOT)
+        if (lower.startsWith("https://")) return false
+        if (lower.startsWith("http://")) {
+            ScanRouter.webUrl(url)?.let { if (request.isForMainFrame) view.loadUrl(it) }
+            return true
+        }
+        if (lower.startsWith("about:") || lower.startsWith("data:") || lower.startsWith("blob:")) return false
+        ScanState.event(if (request.isForMainFrame) "app-link" else "app-link(frame)", url)
+        val inner = ScanRouter.embedded(url, 0)
+        if (inner != null && (request.isForMainFrame || request.hasGesture())) {
+            view.loadUrl(inner)
+        } else if (request.isForMainFrame || request.hasGesture()) {
+            Toast.makeText(this, "页面想打开其他应用（${url.substringBefore(':')}），已拦截", Toast.LENGTH_SHORT).show()
+        }
+        return true
     }
 
     override fun onResume() {
@@ -179,6 +223,7 @@ class WebActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "title"
         const val MODE_LOGIN = "login"
         const val MODE_BROWSE = "browse"
+        const val MODE_SCAN = "scan"
         private val LOGIN_ORIGINS = setOf(
             "https://login.m.taobao.com", "https://login.taobao.com", "https://passport.taobao.com",
             "https://login.tmall.com", "https://pages-fast.m.taobao.com", "https://pages.m.taobao.com",

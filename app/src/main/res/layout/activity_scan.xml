@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/black">
+
+    <com.journeyapps.barcodescanner.DecoratedBarcodeView android:id="@+id/scanner"
+        android:layout_width="match_parent" android:layout_height="match_parent" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:fitsSystemWindows="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical"
+            android:orientation="horizontal" android:paddingStart="4dp" android:paddingEnd="16dp">
+            <ImageButton android:id="@+id/close" android:layout_width="48dp" android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="关闭"
+                android:src="@drawable/ic_close" app:tint="@android:color/white" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp"
+                android:text="扫码取件" android:textColor="@android:color/white" android:textSize="17sp" android:textStyle="bold" />
+        </LinearLayout>
+        <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:gravity="center" android:paddingStart="24dp" android:paddingEnd="24dp"
+            android:textColor="#E6FFFFFF" android:textSize="14sp" android:shadowColor="#99000000" android:shadowRadius="4" />
+        <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+            android:orientation="horizontal" android:paddingBottom="36dp">
+            <LinearLayout android:id="@+id/gallery" android:layout_width="96dp" android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackgroundBorderless" android:gravity="center_horizontal"
+                android:orientation="vertical" android:padding="8dp" android:contentDescription="从相册选择二维码图片">
+                <ImageView android:layout_width="56dp" android:layout_height="56dp" android:background="@drawable/bg_scan_round"
+                    android:padding="16dp" android:src="@drawable/ic_gallery" app:tint="@android:color/white"
+                    android:importantForAccessibility="no" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:text="相册" android:textColor="@android:color/white" android:textSize="12sp" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="96dp" android:layout_height="wrap_content" android:gravity="center_horizontal"
+                android:orientation="vertical" android:padding="8dp">
+                <ImageButton android:id="@+id/torch" android:layout_width="56dp" android:layout_height="56dp"
+                    android:background="@drawable/bg_scan_round" android:padding="16dp" android:scaleType="fitCenter"
+                    android:contentDescription="打开手电筒" android:src="@drawable/ic_flash_off" app:tint="@android:color/white" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:text="手电筒" android:textColor="@android:color/white" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/permission_panel" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:layout_marginStart="32dp" android:layout_marginEnd="32dp"
+        android:background="@drawable/bg_scan_panel" android:gravity="center" android:orientation="vertical"
+        android:padding="24dp" android:visibility="gone">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center"
+            android:text="扫码需要相机权限" android:textColor="@android:color/white" android:textSize="17sp" android:textStyle="bold" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:gravity="center" android:text="也可以先拍下驿站的二维码，再从相册选择"
+            android:textColor="#CCFFFFFF" android:textSize="13sp" />
+        <com.google.android.material.button.MaterialButton android:id="@+id/grant" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="授权相机" />
+    </LinearLayout>
+</FrameLayout>

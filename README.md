@@ -15,6 +15,11 @@
 - 登录：在应用内全屏打开**淘宝官方 H5 登录页**，用手机号 + 短信验证码登录，登录完成后自动回到首页。
 - 退出登录：清除应用内淘宝/菜鸟网页的 Cookie 与网页存储。
 - 桌面长按图标有静态快捷方式「出示身份码」，直接打开全屏身份码。
+- **扫码取件**：首页「扫码取件」大按钮（桌面长按图标也有「扫码取件」快捷方式），用相机扫驿站贴的二维码（竖屏、可开手电筒，也可从相册选二维码图片）：
+  - 网址（http/https，任意域名，含 `m.tb.cn` 短链）：在应用内全屏网页中打开，与应用共用淘宝登录状态；跳到淘宝登录页时可直接在里面登录后继续。
+  - `taobao://`、`tbopen://`、`tmall://`、`cainiao://` 等应用链接：从 `url`、`h5Url`、`targetUrl`、`redirect` 等参数中解出（可多层、URL 编码）网页地址后打开。
+  - 其他内容：弹窗显示原文，可「复制」「分享」，请把内容发给开发者。
+  - 最近一次扫码内容（只在内存中）会写进「导出诊断信息」，只保留协议、域名、路径和参数名，Token / 签名类参数值打码。
 - 跟随系统浅色/深色模式。
 
 ## 工作方式与隐私
@@ -24,13 +29,18 @@
 - 身份码和包裹信息全部来自官方页面（`pages-fast.m.taobao.com` 的 identity-code / m-end-school-tab 页面，失败时回退到 `page.cainiao.com` 的身份码页面）。官方页面在应用界面下方的 WebView 中运行，应用读取页面上已显示的条码图片和文字，重新排版为卡片。
 - 不生成、不伪造任何码值；读不到就显示加载失败或「查看官方列表」。
 - 应用本身不保存账号、Cookie、身份码或包裹信息；登录状态只存在于系统 WebView 的 Cookie 中。
-- 只申请 `INTERNET` 权限，`allowBackup=false`，仅允许 taobao / tmall / alipay / cainiao / alibaba 的 HTTPS 页面在应用内导航。
+- 申请 `INTERNET` 与 `CAMERA`（仅扫码时运行时申请，拒绝后仍可从相册识别）权限，`allowBackup=false`，仅允许 taobao / tmall / alipay / cainiao / alibaba 的 HTTPS 页面在应用内导航；扫码打开的页面例外，可访问任意 HTTPS 域名（http 自动升级为 https，不加载明文页面，拦截跳转其他应用）。
 
 ## 构建
 
 GitHub Actions（`.github/workflows/build.yml`）：JDK 17、Gradle 8.7、AGP 8.5.2、Kotlin 1.9.24、compileSdk/targetSdk 34、minSdk 26。每次推送到 `main` 会构建 debug APK，产物名 `pickup-debug-apk`。
 
 ## 更新日志
+
+### 1.2.0
+- 新增：「扫码取件」——首页按钮 + 桌面快捷方式；相机扫码（竖屏、手电筒）与相册识别（ZXing）；运行时申请相机权限。
+- 新增：扫到网址时在应用内全屏网页打开（共用登录 Cookie、标题 + 进度条 + 关闭按钮，可在其中完成淘宝登录）；应用链接自动解出内嵌网页地址；其他内容弹窗显示并可复制 / 分享。
+- 新增：诊断信息包含最近一次扫码内容（脱敏）及扫码页面的导航记录。
 
 ### 1.1.0
 - 修复：待取包裹一直显示骨架屏。包裹页要求验证时不再把整个应用标为「未登录」导致状态卡死；页面无响应时轮询不再被永久阻塞；增加 12 秒硬超时与一次自动重载。
@@ -48,3 +58,5 @@ GitHub Actions（`.github/workflows/build.yml`）：JDK 17、Gradle 8.7、AGP 8.
 [HandyCode](https://github.com/xianhe51920/handycode) 项目的 `official-identity.js`、`cainiao-layout.js`、`taobao.html`、`taobao-login-chrome.js`，
 其以 MIT 许可证发布（Copyright (c) 2026 HandyCode contributors），完整许可证见 `third_party/HandyCode-LICENSE.txt`。
 改编文件：`app/src/main/assets/pickup-extract.js`、`app/src/main/assets/login-chrome.js`。`pickup-hook.js` 为本项目原创。
+
+扫码使用 [ZXing](https://github.com/zxing/zxing)（Apache-2.0）与 [zxing-android-embedded](https://github.com/journeyapps/zxing-android-embedded)（Apache-2.0）。

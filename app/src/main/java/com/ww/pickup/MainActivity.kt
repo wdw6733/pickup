@@ -112,6 +112,17 @@ class MainActivity : AppCompatActivity() {
         reloadAll(showLoading = false)
     }
 
+    private val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val raw = res.data?.getStringExtra(ScanActivity.EXTRA_RESULT) ?: return@registerForActivityResult
+        onScanned(raw, res.data?.getStringExtra(ScanActivity.EXTRA_SOURCE).orEmpty())
+    }
+
+    /** Pages opened from a scan may finish a pickup; refresh the package list when they close. */
+    private val scanWebLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        CookieManager.getInstance().flush()
+        reloadAll(showLoading = false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -126,6 +137,7 @@ class MainActivity : AppCompatActivity() {
         showCodeRequested = intent?.action == ACTION_SHOW_CODE
         buildSkeleton()
         reloadAll(showLoading = true)
+        if (savedInstanceState == null && intent?.action == ACTION_SCAN) handler.post { openScanner() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -133,6 +145,9 @@ class MainActivity : AppCompatActivity() {
         if (intent.action == ACTION_SHOW_CODE) {
             showCodeRequested = true
             if (identityPhase == Phase.READY) openViewer()
+        } else if (intent.action == ACTION_SCAN) {
+            viewer?.dismiss()
+            openScanner()
         }
     }
 
@@ -183,6 +198,8 @@ class MainActivity : AppCompatActivity() {
         }
         codeFrame.setOnClickListener { if (identityPhase == Phase.READY) openViewer() }
         findViewById<View>(R.id.login).setOnClickListener { openLogin() }
+        findViewById<View>(R.id.scan).setOnClickListener { openScanner() }
+        findViewById<View>(R.id.scan_logged_out).setOnClickListener { openScanner() }
         findViewById<View>(R.id.parcels_official).setOnClickListener { openOfficial(Official.TAOBAO_PARCELS, "待取包裹") }
         findViewById<ImageButton>(R.id.more).setOnClickListener { showMenu(it) }
     }
@@ -631,6 +648,45 @@ class MainActivity : AppCompatActivity() {
             .putExtra(WebActivity.EXTRA_TITLE, title))
     }
 
+    // ---------------------------------------------------------------- scan to pick up
+
+    private fun openScanner() {
+        if (isFinishing) return
+        scanLauncher.launch(Intent(this, ScanActivity::class.java))
+    }
+
+    private fun onScanned(raw: String, source: String) {
+        val route = ScanRouter.route(raw)
+        ScanState.record(raw, source, route)
+        when (route) {
+            is ScanRouter.Route.Web -> scanWebLauncher.launch(Intent(this, WebActivity::class.java)
+                .putExtra(WebActivity.EXTRA_MODE, WebActivity.MODE_SCAN)
+                .putExtra(WebActivity.EXTRA_URL, route.url)
+                .putExtra(WebActivity.EXTRA_TITLE, "扫码取件"))
+            is ScanRouter.Route.Raw -> showRawScan(raw)
+        }
+    }
+
+    private fun showRawScan(raw: String) {
+        val shown = if (raw.length > 1500) raw.take(1500) + "…" else raw
+        MaterialAlertDialogBuilder(this)
+            .setTitle("扫码内容")
+            .setMessage("$shown\n\n这个码不是网址，请把内容发给开发者")
+            .setPositiveButton("复制") { _, _ ->
+                val cm = getSystemService(android.content.ClipboardManager::class.java)
+                cm?.setPrimaryClip(android.content.ClipData.newPlainText("扫码内容", raw))
+                android.widget.Toast.makeText(this, "已复制", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("分享") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "取件 扫码内容")
+                    .putExtra(Intent.EXTRA_TEXT, raw)
+                startActivity(Intent.createChooser(send, "分享扫码内容"))
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
     private fun showMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
         menu.menu.add(0, 1, 0, "官方身份码页面")
@@ -661,6 +717,18 @@ class MainActivity : AppCompatActivity() {
         sb.append("身份码状态 $identityPhase · 包裹状态 $parcelsPhase · 来源 ${parcelsSource_.ifEmpty { "-" }} · 待取 ${parcels.size} · 近日签收 ${signed.size}\n")
         sb.append("最后包裹结果 ${lastParcelsResult?.let { r -> "state=" + r.optString("state") + " source=" + r.optString("source") + " count=" + r.opt("count") + " apis=" + r.opt("apis") } ?: "-"}\n")
         sb.append("身份码页 JSON 包裹 ${identityMtop?.let { "pending=" + (it.optJSONArray("pending")?.length() ?: 0) + " count=" + it.opt("count") + " apis=" + it.opt("apis") } ?: "-"}\n")
+        sb.append("\n===== 最近一次扫码 =====\n")
+        val lastScan = ScanState.lastRaw
+        if (lastScan == null) sb.append("本次运行未扫码\n")
+        else {
+            val ago = (SystemClock.elapsedRealtime() - ScanState.lastAt) / 1000
+            sb.append("${ago}s 前 · 来源 ${ScanState.lastSource.ifEmpty { "-" }} · 处理 ${ScanState.lastRoute} · 长度 ${lastScan.length}\n")
+            sb.append("内容(脱敏): ${ScanRouter.maskForDiagnostics(lastScan)}\n")
+            if (ScanState.events.isNotEmpty()) {
+                sb.append("扫码页面导航:\n")
+                ScanState.events.forEach { sb.append("  ").append(it).append('\n') }
+            }
+        }
         val sources = listOf(identitySource, parcelsSource)
         val results = arrayOfNulls<JSONObject>(sources.size)
         var pending = sources.size
@@ -797,6 +865,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_SHOW_CODE = "com.ww.pickup.action.SHOW_CODE"
+        const val ACTION_SCAN = "com.ww.pickup.action.SCAN"
         private const val PARCELS_TIMEOUT = 12_000L
     }
 }

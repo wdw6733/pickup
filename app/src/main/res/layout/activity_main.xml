@@ -100,6 +100,15 @@
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
+                        <com.google.android.material.button.MaterialButton android:id="@+id/scan"
+                            android:layout_width="match_parent" android:layout_height="60dp" android:layout_marginTop="14dp"
+                            android:text="扫码取件" android:textSize="17sp" android:textStyle="bold" app:cornerRadius="30dp"
+                            app:icon="@drawable/ic_scan" app:iconGravity="textStart" app:iconPadding="10dp" app:iconSize="24dp"
+                            android:contentDescription="扫码取件：扫驿站贴的二维码" />
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                            android:gravity="center" android:text="驿站要求扫它的二维码时用这个"
+                            android:textColor="@color/muted" android:textSize="12sp" />
+
                         <LinearLayout android:id="@+id/parcels_header" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="28dp" android:layout_marginBottom="10dp" android:gravity="center_vertical"
                             android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
@@ -175,6 +184,10 @@
                 <com.google.android.material.button.MaterialButton android:id="@+id/login" android:layout_width="match_parent"
                     android:layout_height="56dp" android:layout_marginTop="32dp" android:text="手机号登录" android:textSize="16sp"
                     app:cornerRadius="28dp" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/scan_logged_out"
+                    style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent"
+                    android:layout_height="56dp" android:layout_marginTop="12dp" android:text="扫码取件" android:textSize="16sp"
+                    app:cornerRadius="28dp" app:icon="@drawable/ic_scan" app:iconGravity="textStart" />
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp"
                     android:gravity="center_vertical" android:orientation="horizontal">
                     <ImageView android:layout_width="14dp" android:layout_height="14dp" android:src="@drawable/ic_lock"
